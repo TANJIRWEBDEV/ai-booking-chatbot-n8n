@@ -1,0 +1,319 @@
+{
+  "name": "Salon – Free Slots",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "service"
+            },
+            {
+              "name": "date"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -336,
+        -48
+      ],
+      "id": "5b242097-8b1d-4e11-b2be-643e518f101d",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "Salon Settings"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Services",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        112,
+        -48
+      ],
+      "id": "6537c32f-4faa-4fc7-8e04-7631def73a77",
+      "name": "Get Services"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "588c7375-9387-4292-8c8c-9b85b0f0e3cd",
+              "name": "service",
+              "value": "={{ $json.body?.service ?? $json.service }}",
+              "type": "string"
+            },
+            {
+              "id": "e476d3f4-bf1d-42e2-9e81-8aa31da9f738",
+              "name": "date",
+              "value": "={{ $json.body?.date ?? $json.date }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        -112,
+        -48
+      ],
+      "id": "b991e43e-ad8b-4888-a459-a302d426e569",
+      "name": "Input"
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "Salon Settings"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Hours",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        336,
+        -48
+      ],
+      "id": "e68645be-89d6-4be9-9cc9-6fb8146b7cfe",
+      "name": "Get Hours",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "YOUR_GOOGLE_SHEET_ID",
+          "mode": "list",
+          "cachedResultName": "Salon Settings"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Settings",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        560,
+        -48
+      ],
+      "id": "74e4bb67-1e24-4556-8b01-d3b8434abb70",
+      "name": "Get Settings",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "operation": "getAll",
+        "calendar": {
+          "__rl": true,
+          "value": "YOUR_CALENDAR_ID",
+          "mode": "list",
+          "cachedResultName": "Salon"
+        },
+        "returnAll": true,
+        "timeMin": "={{ DateTime.fromISO($('Input').first().json.date).minus({ days: 1 }).toISO() }}",
+        "timeMax": "={{ DateTime.fromISO($('Input').first().json.date).plus({ days: 2 }).toISO() }}",
+        "options": {
+          "recurringEventHandling": "expand"
+        }
+      },
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        784,
+        -48
+      ],
+      "id": "0caa41b6-2121-4186-be52-e049c9298c30",
+      "name": "Get Calendar Events",
+      "executeOnce": true,
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select start_at, end_at\nfrom bookings\nwhere status = 'booked'\n  and start_at < $2::timestamptz\n  and end_at > $1::timestamptz;",
+        "options": {
+          "queryReplacement": "={{ DateTime.fromISO($('Input').first().json.date).minus({ days: 1 }).toISO() }},{{ DateTime.fromISO($('Input').first().json.date).plus({ days: 2 }).toISO() }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1008,
+        -48
+      ],
+      "id": "7cd41a40-9ca0-412e-9006-021f53ba308b",
+      "name": "Get Bookings",
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// ---- Settings you can tweak ----\nconst STEP_MIN = 30;          // offer start times every 30 minutes\nconst MIN_NOTICE_MIN = 60;    // don't offer times starting within the next hour\n\n// ---- 1. Read inputs ----\nconst input = $('Input').first().json;\nconst settings = $('Get Settings').all().map(i => i.json);\nconst tz = (settings.find(s => String(s.key).trim() === 'timezone') || {}).value || 'America/New_York';\n\n// ---- 2. Find the service and its duration ----\nconst services = $('Get Services').all().map(i => i.json);\nconst service = services.find(\n  s => String(s.service).trim().toLowerCase() === String(input.service || '').trim().toLowerCase()\n);\nif (!service) {\n  return [{ json: { ok: false, error: `Unknown service \"${input.service}\"`, available_services: services.map(s => s.service) } }];\n}\nconst duration = Number(service.duration_min);\n\n// ---- 3. Check the date and opening hours ----\nconst day = DateTime.fromISO(String(input.date || ''), { zone: tz });\nif (!day.isValid) {\n  return [{ json: { ok: false, error: 'Date must look like YYYY-MM-DD' } }];\n}\nconst dayName = day.setLocale('en').toFormat('cccc'); // e.g. \"Monday\"\nconst hours = $('Get Hours').all().map(i => i.json)\n  .find(h => String(h.day).trim().toLowerCase() === dayName.toLowerCase());\n\nif (!hours || String(hours.open).trim().toLowerCase() === 'closed') {\n  return [{ json: { ok: true, closed: true, reason: 'Salon is closed on this day', date: input.date, day: dayName, service: service.service, slots: [] } }];\n}\n\nconst [oh, om] = String(hours.open).split(':').map(Number);\nconst [ch, cm] = String(hours.close).split(':').map(Number);\nconst open = day.set({ hour: oh, minute: om, second: 0, millisecond: 0 });\nconst close = day.set({ hour: ch, minute: cm, second: 0, millisecond: 0 });\n\n// ---- 4. Collect every busy time bar ----\nconst busy = [];\n\n// a) Calendar events: closures, walk-ins, bot bookings\nfor (const item of $('Get Calendar Events').all()) {\n  const e = item.json;\n  if (!e.start) continue; // empty item from \"Always Output Data\"\n  const start = e.start.date\n    ? DateTime.fromISO(e.start.date, { zone: tz })          // all-day event\n    : DateTime.fromISO(e.start.dateTime).setZone(tz);       // timed event\n  const end = e.end.date\n    ? DateTime.fromISO(e.end.date, { zone: tz })\n    : DateTime.fromISO(e.end.dateTime).setZone(tz);\n  busy.push({ start, end, from: 'calendar', title: e.summary || '' });\n}\n\n// b) Supabase bookings\nfor (const item of $('Get Bookings').all()) {\n  const b = item.json;\n  if (!b.start_at) continue; // empty item from \"Always Output Data\"\n  busy.push({\n    start: DateTime.fromJSDate(new Date(b.start_at)).setZone(tz),\n    end: DateTime.fromJSDate(new Date(b.end_at)).setZone(tz),\n    from: 'supabase',\n  });\n}\n\n// ---- 5. Walk through the day and keep times that fit ----\nconst earliest = DateTime.now().setZone(tz).plus({ minutes: MIN_NOTICE_MIN });\nconst slots = [];\n\nfor (let t = open; t.plus({ minutes: duration }) <= close; t = t.plus({ minutes: STEP_MIN })) {\n  const end = t.plus({ minutes: duration });\n  if (t < earliest) continue;                                   // too soon / in the past\n  const clash = busy.some(b => t < b.end && end > b.start);     // do the time bars overlap?\n  if (!clash) {\n    slots.push({ start: t.toISO(), end: end.toISO(), label: t.toFormat('h:mm a') });\n  }\n}\n\nreturn [{\n  json: {\n    ok: true,\n    closed: false,\n    date: input.date,\n    day: dayName,\n    service: service.service,\n    duration_min: duration,\n    price: service.price,\n    timezone: tz,\n    count: slots.length,\n    slots,\n  },\n}];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1232,
+        -48
+      ],
+      "id": "47345cf4-dae5-4669-a3e5-e8024da556cb",
+      "name": "Calculate Free Slots"
+    },
+    {
+      "parameters": {
+        "content": "## 1. Request\nWhich service, on which day?",
+        "height": 472,
+        "width": 432,
+        "color": 5
+      },
+      "id": "eef483b9-a0cf-45a2-b473-58c5f1b8a594",
+      "name": "Note - Start",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -384,
+        -256
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Collect the facts\nServices, opening hours, calendar blocks and existing bookings",
+        "height": 472,
+        "width": 1104
+      },
+      "id": "cd831209-8f3c-41ae-a02d-424226bdfda9",
+      "name": "Note - Data",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        64,
+        -256
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Free times\nCalculated in code from live data",
+        "height": 472,
+        "color": 6
+      },
+      "id": "cd235da7-dfd7-494e-9b2f-d82db49792bb",
+      "name": "Note - Calculate",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1184,
+        -256
+      ]
+    }
+  ],
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Input": {
+      "main": [
+        [
+          {
+            "node": "Get Services",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Services": {
+      "main": [
+        [
+          {
+            "node": "Get Hours",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Hours": {
+      "main": [
+        [
+          {
+            "node": "Get Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Settings": {
+      "main": [
+        [
+          {
+            "node": "Get Calendar Events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Calendar Events": {
+      "main": [
+        [
+          {
+            "node": "Get Bookings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Bookings": {
+      "main": [
+        [
+          {
+            "node": "Calculate Free Slots",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "pinData": {}
+}

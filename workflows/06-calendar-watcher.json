@@ -1,0 +1,662 @@
+{
+  "name": "Salon – Calendar Watcher",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "calendarId": {
+          "__rl": true,
+          "value": "YOUR_CALENDAR_ID",
+          "mode": "list",
+          "cachedResultName": "Salon"
+        },
+        "triggerOn": "eventCreated",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleCalendarTrigger",
+      "typeVersion": 1,
+      "position": [
+        -16,
+        64
+      ],
+      "id": "72d39890-e9da-4862-912b-0517d819383e",
+      "name": "Event Created"
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "calendarId": {
+          "__rl": true,
+          "value": "YOUR_CALENDAR_ID",
+          "mode": "list",
+          "cachedResultName": "Salon"
+        },
+        "triggerOn": "eventUpdated",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleCalendarTrigger",
+      "typeVersion": 1,
+      "position": [
+        -16,
+        -128
+      ],
+      "id": "81f912ef-b174-47f9-8ba7-1c7b60d5aa16",
+      "name": "Event Updated"
+    },
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "calendarId": {
+          "__rl": true,
+          "value": "YOUR_CALENDAR_ID",
+          "mode": "list",
+          "cachedResultName": "Salon"
+        },
+        "triggerOn": "eventCancelled",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleCalendarTrigger",
+      "typeVersion": 1,
+      "position": [
+        -16,
+        288
+      ],
+      "id": "5626e805-98d8-4751-9f84-76fb3528adf7",
+      "name": "Event Cancelled"
+    },
+    {
+      "parameters": {
+        "jsCode": "const TZ = 'America/New_York';\nconst now = DateTime.now();\nconst out = [];\n\nfor (const item of $input.all()) {\n  const e = item.json;\n  if (!e.start || !e.end || e.status === 'cancelled') continue;\n\n    // brand-new event: \"Event Created\" already handles it\n  if ($('Event Updated').isExecuted && Date.parse(e.updated) - Date.parse(e.created) < 5000) continue;\n\n  const title = String(e.summary || '').trim();\n  if (/^\\[(booking|needs reschedule)\\]/i.test(title)) continue; // the bot's own events\n\n  const allDay = Boolean(e.start.date);\n  const start = allDay ? DateTime.fromISO(e.start.date, { zone: TZ }) : DateTime.fromISO(e.start.dateTime);\n  const end = allDay ? DateTime.fromISO(e.end.date, { zone: TZ }) : DateTime.fromISO(e.end.dateTime);\n  if (end < now || start > now.plus({ days: 90 })) continue;\n\n  out.push({ json: {\n    title: title || '(no title)',\n    is_closure: allDay || /^(closed|leave|off|holiday)\\b/i.test(title),\n    block_start: start.toISO(),\n    block_end: end.toISO(),\n  } });\n}\nreturn out;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        208,
+        -32
+      ],
+      "id": "7f05b3cc-922d-480f-98af-bc5d06305437",
+      "name": "Read Event"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "e19af6a2-9595-4f92-ac16-a3301f389402",
+              "leftValue": "={{ $json.is_closure }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        432,
+        -32
+      ],
+      "id": "4acb0e32-bf75-4547-b1a0-66fbf7818ebf",
+      "name": "closure?"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "update bookings\nset status = 'needs_reschedule'\nwhere status = 'booked'\n  and end_at > now()\n  and tstzrange(start_at, end_at) && tstzrange($1::timestamptz, $2::timestamptz)\nreturning *;",
+        "options": {
+          "queryReplacement": "={{ [ $json.block_start, $json.block_end ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        656,
+        -128
+      ],
+      "id": "8b3e7b8f-ca7d-485a-ac8a-959817d1df5e",
+      "name": "Mark Affected"
+    },
+    {
+      "parameters": {
+        "jsCode": "const TZ = 'America/New_York';\nconst seen = new Set();\nconst out = [];\n\nfor (const { json: b } of $input.all()) {\n  if (!b.id || seen.has(b.id)) continue; // nobody affected, or a repeat\n  seen.add(b.id);\n  const day = DateTime.fromJSDate(new Date(b.start_at)).setZone(TZ);\n  for (let d = 0; d < 4; d++) {\n    out.push({ json: { booking_id: b.id, service: b.service, date: day.plus({ days: d }).toISODate() } });\n  }\n}\nreturn out;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        -128
+      ],
+      "id": "4fbd75cc-3353-4dbf-813a-94bf8e06b959",
+      "name": "Make Days"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "FREE_SLOTS_WORKFLOW_ID",
+          "mode": "list",
+          "cachedResultName": "Salon – Free Slots"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "service": "={{ $json.service }}",
+            "date": "={{ $json.date }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "service",
+              "displayName": "service",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "date",
+              "displayName": "date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "each",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        1104,
+        -128
+      ],
+      "id": "43abcc7d-34c7-4c31-8c98-da0e8eac6db5",
+      "name": "Call 'Salon – Free Slots'"
+    },
+    {
+      "parameters": {
+        "jsCode": "const TZ = 'America/New_York';\nconst FMT = 'cccc d LLLL, h:mm a';\nconst days = $('Make Days').all().map(i => i.json);\nconst results = $input.all().map(i => i.json);\nconst bookings = new Map(\n  $('Mark Affected').all().map(i => i.json).filter(b => b.id).map(b => [b.id, b])\n);\n\nreturn [...bookings.values()].map(b => {\n  const old = DateTime.fromJSDate(new Date(b.start_at)).setZone(TZ);\n  const gap = s => Math.abs(DateTime.fromISO(s).toMillis() - old.toMillis());\n\n  const times = days\n    .flatMap((d, i) => d.booking_id === b.id ? (results[i]?.slots || []) : [])\n    .map(s => s.start)\n    .sort((x, y) => gap(x) - gap(y))\n    .slice(0, 3)\n    .sort((x, y) => DateTime.fromISO(x).toMillis() - DateTime.fromISO(y).toMillis())\n    .map(s => '- ' + DateTime.fromISO(s).setZone(TZ).toFormat(FMT));\n\n  return { json: {\n    name: b.customer_name,\n    phone: b.customer_phone,\n    email: b.customer_email || '',\n    service: b.service,\n    old_when: old.toFormat(FMT),\n    calendar_event_id: b.calendar_event_id,\n    times_text: times.length\n      ? 'Next free times:\\n' + times.join('\\n')\n      : 'Please ask us in the chat for the next free day.',\n  } };\n});"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1328,
+        -128
+      ],
+      "id": "8b184b60-5aac-4e0c-9fba-dc2e1fa16dd5",
+      "name": "Build Emails"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.email }}",
+        "subject": "=Please pick a new time for your {{ $json.service }}",
+        "emailType": "text",
+        "message": "=Hi {{ $json.name }},\n\nWe're sorry, the salon will be closed during your {{ $json.service }} on {{ $json.old_when }} (New York time), so we need to move it.\n\n{{ $json.times_text }}\n\nTo pick a new time, chat with us on our website and give the phone number you booked with.",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1552,
+        -320
+      ],
+      "id": "312683ae-7b83-479c-a1f8-4b3353a80a8e",
+      "name": "Email Customer",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "update",
+        "calendar": {
+          "__rl": true,
+          "value": "YOUR_CALENDAR_ID",
+          "mode": "list",
+          "cachedResultName": "Salon"
+        },
+        "eventId": "={{ $json.calendar_event_id }}",
+        "updateFields": {
+          "summary": "=[Needs reschedule] {{ $json.service }} – {{ $json.name }}"
+        }
+      },
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        1552,
+        -128
+      ],
+      "id": "527a0b14-09d4-4257-bf06-efa8ab9fcf30",
+      "name": "Update an event",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "sendTo": "owner@example.com",
+        "subject": "={{ $('Build Emails').all().length }} booking(s) affected by your closure",
+        "emailType": "text",
+        "message": "=These customers need a new time:\n\n{{ $('Build Emails').all().map(i => `- ${i.json.name}, ${i.json.phone}, ${i.json.service}, ${i.json.old_when}`).join('\\n') }}\n\nWe emailed everyone who gave an email address.",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1552,
+        64
+      ],
+      "id": "29ae738a-b268-4fdb-aebb-6862e8138b13",
+      "name": "Email Owner",
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select customer_name, customer_phone, service, start_at, $3::text as event_title\nfrom bookings\nwhere status = 'booked'\n  and end_at > now()\n  and tstzrange(start_at, end_at) && tstzrange($1::timestamptz, $2::timestamptz);",
+        "options": {
+          "queryReplacement": "={{ [ $json.block_start, $json.block_end, $json.title ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        656,
+        64
+      ],
+      "id": "acfc576b-701b-409b-b755-cc244f803859",
+      "name": "Find Overlap"
+    },
+    {
+      "parameters": {
+        "sendTo": "owner@example.com",
+        "subject": "=Double booking: \"{{ $json.event_title }}\"",
+        "emailType": "text",
+        "message": "=Your calendar event \"{{ $json.event_title }}\" overlaps this booking:\n\n{{ $json.customer_name }}, {{ $json.customer_phone }}\n{{ $json.service }}, {{ DateTime.fromJSDate(new Date($json.start_at)).setZone('America/New_York').toFormat('cccc d LLLL, h:mm a') }}\n\nPlease move one of them. The customer has not been told anything.",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        64
+      ],
+      "id": "1aa39c05-947c-4b1c-819a-0e34fb68ff27",
+      "name": "Warn Owner"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "update bookings\nset status = 'cancelled'\nwhere calendar_event_id = $1\n  and status in ('booked', 'needs_reschedule')\n  and start_at > now()\nreturning *;",
+        "options": {
+          "queryReplacement": "={{ [ $json.id ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        208,
+        288
+      ],
+      "id": "7bd0bfb7-a9a0-4597-86e9-6ff1894305d2",
+      "name": "Deleted bookings"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "868fb3c3-6900-476e-a2cc-9f0fa35cfa48",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        432,
+        288
+      ],
+      "id": "fb09c077-bdb2-4de0-aec4-1ff85afaa28b",
+      "name": "was booked?"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $json.customer_email }}",
+        "subject": "=Booking cancelled: {{ $json.service }}",
+        "emailType": "text",
+        "message": "=Hi {{ $json.customer_name }},\n\nYour {{ $json.service }} on {{ DateTime.fromJSDate(new Date($json.start_at)).setZone('America/New_York').toFormat('cccc d LLLL, h:mm a') }} (New York time) has been cancelled.\n\nWant a new time? Just chat with us on our website.",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        656,
+        288
+      ],
+      "id": "84238005-7755-40d8-99f2-731215fdea26",
+      "name": "Email Cancellation",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "content": "## 1. Watch\nOwner adds or edits a calendar event",
+        "height": 624,
+        "width": 208,
+        "color": 5
+      },
+      "id": "372a6280-c73a-4957-8c5a-0d46434bab51",
+      "name": "Note - Start",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -64,
+        -416
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Closed or walk-in?\nReads the event title and time",
+        "height": 624,
+        "width": 432,
+        "color": 6
+      },
+      "id": "1dfd723a-cd55-4728-abb6-27077ddbb0d9",
+      "name": "Note - Decide",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        160,
+        -416
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Salon closed\nFinds the affected customers and 3 new times for each",
+        "height": 416,
+        "width": 880,
+        "color": 4
+      },
+      "id": "b7472aca-85d1-418c-b8fc-fccdb550cd21",
+      "name": "Note - Closure",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        608,
+        -416
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 4. Tell everyone\nCustomer + owner",
+        "height": 640,
+        "color": 2
+      },
+      "id": "d9dda2b8-cf34-4930-ab1a-2db49398234a",
+      "name": "Note - Notify",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1504,
+        -416
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Walk-in clash: warn owner",
+        "height": 192,
+        "width": 432,
+        "color": 2
+      },
+      "id": "393175de-efa4-4f1b-9ff5-d149919801a7",
+      "name": "Note - Walk-in",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        608,
+        16
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Booking deleted: cancel it and email the customer",
+        "height": 240,
+        "width": 880,
+        "color": 3
+      },
+      "id": "27f60c43-b7ac-47d9-974d-b7b22dfba1de",
+      "name": "Note - Deleted",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -64,
+        224
+      ]
+    }
+  ],
+  "connections": {
+    "Event Updated": {
+      "main": [
+        [
+          {
+            "node": "Read Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Event Created": {
+      "main": [
+        [
+          {
+            "node": "Read Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Event": {
+      "main": [
+        [
+          {
+            "node": "closure?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "closure?": {
+      "main": [
+        [
+          {
+            "node": "Mark Affected",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Find Overlap",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Affected": {
+      "main": [
+        [
+          {
+            "node": "Make Days",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Make Days": {
+      "main": [
+        [
+          {
+            "node": "Call 'Salon – Free Slots'",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call 'Salon – Free Slots'": {
+      "main": [
+        [
+          {
+            "node": "Build Emails",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Emails": {
+      "main": [
+        [
+          {
+            "node": "Email Customer",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Update an event",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Email Owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Email Customer": {
+      "main": [
+        []
+      ]
+    },
+    "Update an event": {
+      "main": [
+        []
+      ]
+    },
+    "Find Overlap": {
+      "main": [
+        [
+          {
+            "node": "Warn Owner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Event Cancelled": {
+      "main": [
+        [
+          {
+            "node": "Deleted bookings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Deleted bookings": {
+      "main": [
+        [
+          {
+            "node": "was booked?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "was booked?": {
+      "main": [
+        [
+          {
+            "node": "Email Cancellation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "pinData": {}
+}

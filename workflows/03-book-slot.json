@@ -1,0 +1,563 @@
+{
+  "name": "Salon – Book Slot",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "service"
+            },
+            {
+              "name": "start_at"
+            },
+            {
+              "name": "customer_name"
+            },
+            {
+              "name": "customer_phone"
+            },
+            {
+              "name": "customer_email"
+            },
+            {
+              "name": "last_customer_message"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -208,
+        -160
+      ],
+      "id": "b05a33b8-4cf6-489c-9087-d8503ce8231e",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "57e1c044-907f-45c5-aa45-4dbae4eb33ae",
+              "name": "=service",
+              "value": "={{ $json.body?.service ?? $json.service }}",
+              "type": "string"
+            },
+            {
+              "id": "c3362b22-9412-41e5-8e19-c9bf3c2480d9",
+              "name": "start_at",
+              "value": "={{ $json.body?.start_at ?? $json.start_at }}",
+              "type": "string"
+            },
+            {
+              "id": "fe124b28-a9c9-4dc9-bbd5-ead96cdaf010",
+              "name": "customer_name",
+              "value": "={{ $json.body?.customer_name ?? $json.customer_name }}",
+              "type": "string"
+            },
+            {
+              "id": "4e5f4bb6-e663-4e3e-b519-3a92270e4d3c",
+              "name": "customer_phone",
+              "value": "={{ $json.body?.customer_phone ?? $json.customer_phone }}",
+              "type": "string"
+            },
+            {
+              "id": "4411a7eb-9c57-4542-a110-85bb2bc5a5f6",
+              "name": "customer_email",
+              "value": "={{ $json.body?.customer_email ?? $json.customer_email ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "ab73471b-7a23-4150-b4e4-425b3dd42568",
+              "name": "last_customer_message",
+              "value": "={{ $json.body?.last_customer_message ?? $json.last_customer_message ?? '' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        16,
+        -160
+      ],
+      "id": "5bc4455b-579b-4d9d-ba77-ad50c9993854",
+      "name": "Input"
+    },
+    {
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "value": "FREE_SLOTS_WORKFLOW_ID",
+          "mode": "list",
+          "cachedResultName": "Salon – Free Slots"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "service": "={{ $json.service }}",
+            "date": "={{ DateTime.fromISO($json.start_at, { setZone: true }).toISODate() }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "service",
+              "displayName": "service",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "date",
+              "displayName": "date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.4,
+      "position": [
+        240,
+        -160
+      ],
+      "id": "e199a4cb-6141-461a-aa5c-23ac8623d6ac",
+      "name": "Re-check Free Slots"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $('Input').first().json;\nconst free = $('Re-check Free Slots').first().json;\n\n// 0. Did the customer really say yes? (only checked when called from the chat)\nconst lastMsg = String(input.last_customer_message || '').trim().toLowerCase();\nif (lastMsg) {\n  const saidYes = /\\b(yes|yeah|yep|yup|sure|confirm|confirmed|ok|okay|go ahead|book it|please do|correct|sounds good)\\b/.test(lastMsg);\n  const hasChange = /\\b(no|not|wait|change|instead|actually|but)\\b/.test(lastMsg);\n  const looksLikeDetails = /@|\\d{6,}/.test(lastMsg);\n  if (!saidYes || hasChange || looksLikeDetails) {\n    return [{ json: {\n      slot_ok: false, ok: false, reason: 'needs_confirmation',\n      message: 'Not booked yet. Show the customer a short summary (service, day, date, time, price, name) and ask them to reply yes to confirm.',\n    } }];\n  }\n}\n\n// 1. Do we have everything we need?\nconst missing = ['service', 'start_at', 'customer_name', 'customer_phone']\n  .filter(k => !String(input[k] || '').trim());\nif (missing.length) {\n  return [{ json: { slot_ok: false, ok: false, reason: 'missing_info', missing } }];\n}\n\n// 2. Did Free Slots understand the request? (e.g. unknown service)\nif (!free.ok) {\n  return [{ json: { slot_ok: false, ok: false, reason: 'invalid_request', message: free.error, available_services: free.available_services || [] } }];\n}\n\n// 3. Is the start time a real time?\nconst wanted = DateTime.fromISO(String(input.start_at));\nif (!wanted.isValid) {\n  return [{ json: { slot_ok: false, ok: false, reason: 'bad_start_time', message: 'start_at must be an ISO time like 2026-12-28T10:00:00-05:00' } }];\n}\n\n// 4. Find 3 alternatives closest to the wanted time\nconst slots = free.slots || [];\nconst alternatives = slots\n  .filter(s => DateTime.fromISO(s.start).toMillis() !== wanted.toMillis())\n  .sort((a, b) =>\n    Math.abs(DateTime.fromISO(a.start).toMillis() - wanted.toMillis()) -\n    Math.abs(DateTime.fromISO(b.start).toMillis() - wanted.toMillis()))\n  .slice(0, 3)\n  .sort((a, b) => DateTime.fromISO(a.start).toMillis() - DateTime.fromISO(b.start).toMillis())\n  .map(s => ({ start: s.start, label: s.label }));\n\n// 5. Is the wanted time in the free list?\nconst slot = slots.find(s => DateTime.fromISO(s.start).toMillis() === wanted.toMillis());\nif (!slot) {\n  return [{ json: {\n    slot_ok: false, ok: false,\n    reason: free.closed ? 'salon_closed' : 'slot_not_available',\n    message: free.closed ? `The salon is closed on ${free.day}.` : 'That time is not available.',\n    date: free.date, day: free.day, alternatives,\n  } }];\n}\n\n// 6. All good — pass everything on for saving\nreturn [{ json: {\n  slot_ok: true,\n  service: free.service,\n  start_at: slot.start,\n  end_at: slot.end,\n  label: slot.label,\n  date: free.date,\n  day: free.day,\n  price: free.price,\n  customer_name: String(input.customer_name).trim(),\n  customer_phone: String(input.customer_phone).trim(),\n  customer_email: String(input.customer_email || '').trim(),\n  alternatives,\n} }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        464,
+        -160
+      ],
+      "id": "d8961929-5eca-44e1-bb89-9ecf6c6b236f",
+      "name": "Check Slot"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "9bc4fb7f-51a1-438b-a566-755b24ef0cf3",
+              "leftValue": "={{ $json.slot_ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        688,
+        -160
+      ],
+      "id": "fd85e2e7-fcb7-416c-8c3f-0137696c7e29",
+      "name": "IF slot free?"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        912,
+        64
+      ],
+      "id": "eec2a029-e8dc-4052-bc6b-27b8d2e74ca0",
+      "name": "Not Available"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "insert into bookings (service, start_at, end_at, customer_name, customer_phone, customer_email)\nvalues ($1, $2::timestamptz, $3::timestamptz, $4, $5, nullif($6, ''))\nreturning id;",
+        "options": {
+          "queryReplacement": "={{ [ $json.service, $json.start_at, $json.end_at, $json.customer_name, $json.customer_phone, $json.customer_email ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        912,
+        -256
+      ],
+      "id": "5833b9a2-24b1-4f88-82c3-a38497a820e5",
+      "name": "Insert Booking",
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const info = $('Check Slot').first().json;\nconst errorText = JSON.stringify($input.first().json);\nconst clash = errorText.includes('no_overlap') || errorText.includes('23P01') || errorText.includes('conflicting key');\n\nreturn [{ json: {\n  ok: false,\n  reason: clash ? 'just_taken' : 'error',\n  message: clash\n    ? 'Sorry, that time was just booked by someone else.'\n    : 'Something went wrong saving the booking. Please try again.',\n  alternatives: info.alternatives,\n  error_detail: clash ? undefined : errorText.slice(0, 300),\n} }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1136,
+        64
+      ],
+      "id": "73bd2414-a80b-4022-8ae1-9705278146eb",
+      "name": "Handle Clash"
+    },
+    {
+      "parameters": {
+        "calendar": {
+          "__rl": true,
+          "value": "YOUR_CALENDAR_ID",
+          "mode": "list",
+          "cachedResultName": "Salon"
+        },
+        "start": "={{ $('Check Slot').first().json.start_at }}",
+        "end": "={{ $('Check Slot').first().json.end_at }}",
+        "additionalFields": {
+          "description": "=Phone: {{ $('Check Slot').first().json.customer_phone }}\nEmail: {{ $('Check Slot').first().json.customer_email }}\nBooking ID: {{ $json.id }}",
+          "summary": "=[Booking] {{ $('Check Slot').first().json.service }} – {{ $('Check Slot').first().json.customer_name }}"
+        }
+      },
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        1136,
+        -352
+      ],
+      "id": "dd1228a6-c250-4a69-85a8-6c88bb578d66",
+      "name": "Create Calendar Event",
+      "retryOnFail": true,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "update bookings set calendar_event_id = $1 where id = $2::uuid;",
+        "options": {
+          "queryReplacement": "={{ [ $json.id, $('Insert Booking').first().json.id ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1360,
+        -352
+      ],
+      "id": "68888651-f042-4200-a9eb-8fc88f51caab",
+      "name": "Save Event ID"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Check Slot').first().json.customer_email }}",
+        "subject": "=Booking confirmed: {{ $('Check Slot').first().json.service }} on {{ $('Check Slot').first().json.day }} at {{ $('Check Slot').first().json.label }}",
+        "emailType": "text",
+        "message": "=Hi {{ $('Check Slot').first().json.customer_name }},\n\nYour booking is confirmed:\nService: {{ $('Check Slot').first().json.service }}\nWhen: {{ $('Check Slot').first().json.day }} {{ $('Check Slot').first().json.date }} at {{ $('Check Slot').first().json.label }} (New York time)\nPrice: ${{ $('Check Slot').first().json.price }}\n\nTo cancel or change it, just chat with us on our website.\n\nSee you soon!",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1584,
+        -352
+      ],
+      "id": "522de7ca-09fa-4a06-928f-ee22a891d4de",
+      "name": "Send Confirmation",
+      "retryOnFail": false,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "d59de17b-658d-4b6b-90aa-f5bc4c319fb0",
+              "name": "ok",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "449ff7ae-5652-41d1-a02a-470189ba26e6",
+              "name": "booking_id",
+              "value": "={{ $('Insert Booking').first().json.id }}",
+              "type": "string"
+            },
+            {
+              "id": "1e310f8e-d3b5-412f-9064-5ae49f476348",
+              "name": "service",
+              "value": "={{ $('Check Slot').first().json.service }}",
+              "type": "string"
+            },
+            {
+              "id": "cd42a35a-5290-41e7-921b-5cefe7d7f226",
+              "name": "date",
+              "value": "={{ $('Check Slot').first().json.date }}",
+              "type": "string"
+            },
+            {
+              "id": "699c331b-69de-47b2-844d-8d79a5b1d05d",
+              "name": "day",
+              "value": "={{ $('Check Slot').first().json.day }}",
+              "type": "string"
+            },
+            {
+              "id": "bdd8973f-2797-4d3a-898b-d4ddfdf7c8b6",
+              "name": "time",
+              "value": "={{ $('Check Slot').first().json.label }}",
+              "type": "string"
+            },
+            {
+              "id": "8283126c-6ff3-4e57-8806-ccd9de5b88ab",
+              "name": "price",
+              "value": "={{ $('Check Slot').first().json.price }}",
+              "type": "number"
+            },
+            {
+              "id": "eb8dc062-8877-4a1e-a88a-c79f52172574",
+              "name": "message",
+              "value": "Booking confirmed.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1808,
+        -352
+      ],
+      "id": "0163d741-76f8-44af-a5a1-3854710bddc6",
+      "name": "Result"
+    },
+    {
+      "parameters": {
+        "content": "## 1. Booking request\nService, time and customer details",
+        "height": 672,
+        "width": 432,
+        "color": 5
+      },
+      "id": "bb1e5011-d57a-410e-81f4-27d76a1e4a80",
+      "name": "Note - Start",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -256,
+        -448
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Guard 1: is it still free?\nChecks the live calendar again and that the customer said yes",
+        "height": 672,
+        "width": 656,
+        "color": 6
+      },
+      "id": "ebaead01-8dc0-47af-968e-113d0a118b09",
+      "name": "Note - Guard 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        192,
+        -448
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Guard 2: save the booking\nThe database refuses any overlap, even at the same second",
+        "height": 384,
+        "width": 656,
+        "color": 4
+      },
+      "id": "efcf68d1-5d13-41f2-a409-b319e9c850b3",
+      "name": "Note - Save",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        864,
+        -448
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 4. Confirm\nEmail the customer and reply in the chat",
+        "height": 384,
+        "width": 432,
+        "color": 2
+      },
+      "id": "5390814e-d9f6-4245-88fb-fd74bd0ece8e",
+      "name": "Note - Notify",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1536,
+        -448
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Time not available\nOffers the nearest free times instead",
+        "height": 272,
+        "width": 432,
+        "color": 3
+      },
+      "id": "bffa261a-eea5-4088-b70f-a43274eb541d",
+      "name": "Note - Refused",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        864,
+        -48
+      ]
+    }
+  ],
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Input": {
+      "main": [
+        [
+          {
+            "node": "Re-check Free Slots",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Re-check Free Slots": {
+      "main": [
+        [
+          {
+            "node": "Check Slot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Slot": {
+      "main": [
+        [
+          {
+            "node": "IF slot free?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF slot free?": {
+      "main": [
+        [
+          {
+            "node": "Insert Booking",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Not Available",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert Booking": {
+      "main": [
+        [
+          {
+            "node": "Create Calendar Event",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Handle Clash",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create Calendar Event": {
+      "main": [
+        [
+          {
+            "node": "Save Event ID",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save Event ID": {
+      "main": [
+        [
+          {
+            "node": "Send Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Confirmation": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "pinData": {}
+}

@@ -1,0 +1,526 @@
+{
+  "name": "Salon – Cancel Booking",
+  "nodes": [
+    {
+      "parameters": {
+        "workflowInputs": {
+          "values": [
+            {
+              "name": "booking_id"
+            },
+            {
+              "name": "customer_phone"
+            },
+            {
+              "name": "last_customer_message"
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -272,
+        -160
+      ],
+      "id": "ba11e581-9944-4d28-9497-f7d5ef36b417",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "c7767318-fabc-4089-a081-d72416e324f6",
+              "name": "=booking_id",
+              "value": "={{ $json.body?.booking_id ?? $json.booking_id ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "bfd4d589-5123-40f4-b65e-a272b79f3901",
+              "name": "last_customer_message",
+              "value": "={{ $json.body?.last_customer_message ?? $json.last_customer_message ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "c2a7b448-370c-4219-9cae-85ef6ffe5250",
+              "name": "customer_phone",
+              "value": "={{ $json.body?.customer_phone ?? $json.customer_phone ?? '' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        -48,
+        -160
+      ],
+      "id": "17f8e54e-740f-4e18-9380-41b470425e73",
+      "name": "Input"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $('Input').first().json;\nconst bookingId = String(input.booking_id || '').trim();\nconst phone = String(input.customer_phone || '').trim();\n\n// 1. Is the booking ID a real ID? (stops the AI inventing one)\nif (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(bookingId)) {\n  return [{ json: { go: false, ok: false, reason: 'bad_booking_id', message: 'Call find_bookings first and use the booking_id it returns.' } }];\n}\n\n// 2. Do we have a phone number?\nif (phone.replace(/\\D/g, '').length < 7) {\n  return [{ json: { go: false, ok: false, reason: 'bad_phone', message: 'Ask for the phone number used for the booking.' } }];\n}\n\n// 3. The \"yes\" lock — same idea as in Book Slot (only checked when called from the chat)\nconst lastMsg = String(input.last_customer_message || '').trim().toLowerCase();\nif (lastMsg) {\n  const saidYes = /\\b(yes|yeah|yep|yup|sure|confirm|confirmed|ok|okay|go ahead|cancel it|please do|correct)\\b/.test(lastMsg);\n  const hasChange = /\\b(no|not|wait|change|instead|actually|but|don't|dont)\\b/.test(lastMsg);\n  const looksLikeDetails = /@|\\d{6,}/.test(lastMsg);\n  if (!saidYes || hasChange || looksLikeDetails) {\n    return [{ json: { go: false, ok: false, reason: 'needs_confirmation', message: 'Not cancelled yet. Show the customer the booking (service, day, date, time) and ask them to reply yes to cancel.' } }];\n  }\n}\n\nreturn [{ json: { go: true, booking_id: bookingId, customer_phone: phone } }];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        176,
+        -160
+      ],
+      "id": "e2ccfe72-b96c-40e9-9946-f692f547a151",
+      "name": "Check Request"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "fa6857d3-00f1-4e97-ad02-4af36cb9e089",
+              "leftValue": "={{ $json.go }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        400,
+        -160
+      ],
+      "id": "39d4d596-caa8-444b-9013-0091de0793e9",
+      "name": "ok?"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        624,
+        64
+      ],
+      "id": "418aeeb7-84c9-40c3-8f60-b1d0bb8aa9b3",
+      "name": "Rejected"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select id, service, start_at, end_at, customer_name, customer_email, calendar_event_id\nfrom bookings\nwhere id = $1::uuid\n  and status in ('booked', 'needs_reschedule')\n  and start_at > now()\n  and right(regexp_replace(customer_phone, '\\D', '', 'g'), 10)\n    = right(regexp_replace($2, '\\D', '', 'g'), 10);",
+        "options": {
+          "queryReplacement": "={{ [ $json.booking_id, $json.customer_phone ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        624,
+        -256
+      ],
+      "id": "aff32fd1-1453-443d-bbb1-8eddb5a88491",
+      "name": "Find Booking",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "d0c99a53-9a70-4573-bded-6ec5608b1674",
+              "leftValue": "={{ $json.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        848,
+        -256
+      ],
+      "id": "c40e6abd-9501-4337-af81-ed592415f20a",
+      "name": "found?"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "06850f8f-7ab8-46d5-b9e7-40d41aa40883",
+              "name": "ok",
+              "value": false,
+              "type": "boolean"
+            },
+            {
+              "id": "187d468e-1313-44d2-a344-60e18be98419",
+              "name": "reason",
+              "value": "not_found",
+              "type": "string"
+            },
+            {
+              "id": "1c593b1e-6419-4b18-986c-a47b3906f030",
+              "name": "message",
+              "value": "No upcoming booking matches that booking and phone number.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1072,
+        64
+      ],
+      "id": "be2fdefe-d59d-41e6-8c18-447cc0cc569b",
+      "name": "Not Found"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "update bookings\nset status = 'cancelled'\nwhere id = $1::uuid\n  and status in ('booked', 'needs_reschedule')\nreturning id;",
+        "options": {
+          "queryReplacement": "={{ [ $json.id ] }}"
+        }
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.8,
+      "position": [
+        1072,
+        -352
+      ],
+      "id": "54b778b3-b790-44da-bbdd-737e85c1e700",
+      "name": "Mark Cancelled"
+    },
+    {
+      "parameters": {
+        "operation": "delete",
+        "calendar": {
+          "__rl": true,
+          "value": "YOUR_CALENDAR_ID",
+          "mode": "list",
+          "cachedResultName": "Salon"
+        },
+        "eventId": "={{ $('Find Booking').first().json.calendar_event_id }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleCalendar",
+      "typeVersion": 1.3,
+      "position": [
+        1296,
+        -352
+      ],
+      "id": "c14e57f6-18bf-49c8-a22e-22c7c3534c9a",
+      "name": "Delete Calendar Event",
+      "retryOnFail": true,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "sendTo": "={{ $('Find Booking').first().json.customer_email }}",
+        "subject": "=Booking cancelled: {{ $('Find Booking').first().json.service }}",
+        "emailType": "text",
+        "message": "=Hi {{ $('Find Booking').first().json.customer_name }},\n\nYour {{ $('Find Booking').first().json.service }} on {{ DateTime.fromJSDate(new Date($('Find Booking').first().json.start_at)).setZone('America/New_York').toFormat('cccc d LLLL, h:mm a') }} (New York time) has been cancelled.\n\nWant a new time? Just chat with us on our website.",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.2,
+      "position": [
+        1520,
+        -352
+      ],
+      "id": "e3b1b1eb-3794-4d83-86e2-111ba0d5fac1",
+      "name": "Send a message",
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "aef116c8-5463-42d6-ba77-7f0f6bb06203",
+              "name": "ok",
+              "value": true,
+              "type": "boolean"
+            },
+            {
+              "id": "6a369840-3890-4a79-aef2-860308c1d2bb",
+              "name": "service",
+              "value": "={{ $('Find Booking').first().json.service }}",
+              "type": "string"
+            },
+            {
+              "id": "21fcdfb6-fbdf-4006-ae65-104313b9ef75",
+              "name": "when",
+              "value": "={{ DateTime.fromJSDate(new Date($('Find Booking').first().json.start_at)).setZone('America/New_York').toFormat('cccc d LLLL, h:mm a') }}",
+              "type": "string"
+            },
+            {
+              "id": "0804e539-2188-4314-8068-88534018cdcc",
+              "name": "message",
+              "value": "Booking cancelled.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1744,
+        -352
+      ],
+      "id": "94b9c2e1-fb8c-41bb-9928-e1c08a654309",
+      "name": "Result"
+    },
+    {
+      "parameters": {
+        "content": "## 1. Cancel request\nBooking and phone number",
+        "height": 672,
+        "width": 432,
+        "color": 5
+      },
+      "id": "1ced1d52-3d3d-437e-bdb0-0d7e6c2de2cf",
+      "name": "Note - Start",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -320,
+        -448
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2. Safety check\nDid the customer clearly say yes?",
+        "height": 672,
+        "width": 432,
+        "color": 6
+      },
+      "id": "1fc49733-4e74-4f94-ad48-0aa6811a9525",
+      "name": "Note - Check",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        128,
+        -448
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3. Find the booking\nThe phone number must match",
+        "height": 384,
+        "width": 432
+      },
+      "id": "19e5f923-de21-4504-be70-88c3bc6beccc",
+      "name": "Note - Find",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        576,
+        -448
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 4. Cancel it\nFrees the time in the database and calendar",
+        "height": 384,
+        "width": 432,
+        "color": 4
+      },
+      "id": "d752ee9d-7ba3-4dbb-b54e-e205e7016b55",
+      "name": "Note - Cancel",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1024,
+        -448
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 5. Confirm\nEmail the customer and reply in the chat",
+        "height": 384,
+        "width": 432,
+        "color": 2
+      },
+      "id": "d139c22f-465e-4ac9-8e26-d8db515418dc",
+      "name": "Note - Notify",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1472,
+        -448
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Nothing is cancelled\nNo clear yes, or no matching booking",
+        "height": 272,
+        "width": 656,
+        "color": 3
+      },
+      "id": "5a33546b-7c86-4456-b08a-b035275ee71d",
+      "name": "Note - Stopped",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        576,
+        -48
+      ]
+    }
+  ],
+  "connections": {
+    "Input": {
+      "main": [
+        [
+          {
+            "node": "Check Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Request": {
+      "main": [
+        [
+          {
+            "node": "ok?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ok?": {
+      "main": [
+        [
+          {
+            "node": "Find Booking",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Booking": {
+      "main": [
+        [
+          {
+            "node": "found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "found?": {
+      "main": [
+        [
+          {
+            "node": "Mark Cancelled",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Not Found",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark Cancelled": {
+      "main": [
+        [
+          {
+            "node": "Delete Calendar Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete Calendar Event": {
+      "main": [
+        [
+          {
+            "node": "Send a message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send a message": {
+      "main": [
+        [
+          {
+            "node": "Result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false,
+  "pinData": {}
+}
