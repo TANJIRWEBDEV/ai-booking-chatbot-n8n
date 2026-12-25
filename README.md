@@ -46,7 +46,7 @@ flowchart LR
 | `01-chat-receptionist` | AI agent with chat memory and 6 tools |
 | `02-free-slots` | JavaScript that calculates the free times for a service and date |
 | `03-book-slot` | Checks the time again, saves the booking, creates the event, sends the email |
-| `04-find-bookings` | Looks up upcoming bookings by US phone number |
+| `04-find-bookings` | Looks up upcoming bookings by phone number |
 | `05-cancel-booking` | Needs a matching phone number and a clear yes |
 | `06-calendar-watcher` | Reacts when the owner closes a day, adds a walk-in or deletes a booking |
 
