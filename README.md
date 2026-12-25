@@ -1,6 +1,6 @@
 # AI Booking Chatbot (n8n + Gemini + Supabase + Framer)
 
-A website chatbot that answers questions, books real free times and cancels appointments, without double bookings. Built as 6 connected n8n workflows for a fictional salon.
+A website chatbot that answers questions, books real free times and cancels appointments, without double bookings. Built as 6 connected n8n workflows for the business.
 
 [![Demo of the booking chatbot](docs/demo-preview.gif)](docs/demo.mp4)
 
